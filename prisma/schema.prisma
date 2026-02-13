@@ -1,0 +1,309 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Business workspace
+model Business {
+  id              String   @id @default(uuid())
+  name            String
+  address         String?
+  timezone        String   @default("UTC")
+  contactEmail    String   @map("contact_email")
+  isActive        Boolean  @default(false) @map("is_active")
+  onboardingStep  Int      @default(1) @map("onboarding_step")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  users           User[]
+  contactForms    ContactForm[]
+  contacts        Contact[]
+  bookingTypes    BookingType[]
+  availabilitySlots AvailabilitySlot[]
+  bookings        Booking[]
+  intakeForms     IntakeForm[]
+  conversations   Conversation[]
+  inventoryItems  InventoryItem[]
+  automationRules AutomationRule[]
+
+  @@map("businesses")
+}
+
+enum UserRole {
+  OWNER
+  STAFF
+
+  @@map("user_role")
+}
+
+// Users (business owners + staff)
+model User {
+  id             String   @id @default(uuid())
+  businessId     String   @map("business_id")
+  email          String   @unique
+  role           UserRole
+  permissions    Json     @default("{}")
+  supabaseUserId String?  @unique @map("supabase_user_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  business       Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  sentMessages   Message[]
+
+  @@index([businessId])
+  @@map("users")
+}
+
+// Contact form configurations
+model ContactForm {
+  id         String   @id @default(uuid())
+  businessId String   @map("business_id")
+  name       String
+  fields     Json     // [{type, label, required, options}]
+  isActive   Boolean  @default(true) @map("is_active")
+  publicUrl  String   @unique @map("public_url")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@map("contact_forms")
+}
+
+// Contacts (leads)
+model Contact {
+  id         String   @id @default(uuid())
+  businessId String   @map("business_id")
+  name       String?
+  email      String?
+  phone      String?
+  source     String?  // 'contact_form', 'booking'
+  metadata   Json     @default("{}")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  business      Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  bookings      Booking[]
+  conversations Conversation[]
+
+  @@index([businessId])
+  @@map("contacts")
+}
+
+// Booking types (services)
+model BookingType {
+  id              String   @id @default(uuid())
+  businessId      String   @map("business_id")
+  name            String
+  durationMinutes Int      @map("duration_minutes")
+  location        String?
+  isActive        Boolean  @default(true) @map("is_active")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  business    Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  bookings    Booking[]
+  intakeForms IntakeForm[]
+
+  @@map("booking_types")
+}
+
+// Availability rules
+model AvailabilitySlot {
+  id         String   @id @default(uuid())
+  businessId String   @map("business_id")
+  dayOfWeek  Int      @map("day_of_week") // 0-6 (Sunday-Saturday)
+  startTime  String   @map("start_time") // HH:MM format
+  endTime    String   @map("end_time")   // HH:MM format
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  // Relations
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@map("availability_slots")
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  COMPLETED
+  NO_SHOW
+  CANCELLED
+
+  @@map("booking_status")
+}
+
+// Bookings
+model Booking {
+  id            String        @id @default(uuid())
+  businessId    String        @map("business_id")
+  contactId     String        @map("contact_id")
+  bookingTypeId String        @map("booking_type_id")
+  scheduledAt   DateTime      @map("scheduled_at")
+  status        BookingStatus @default(PENDING)
+  notes         String?
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  // Relations
+  business         Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  contact          Contact           @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  bookingType      BookingType       @relation(fields: [bookingTypeId], references: [id], onDelete: Cascade)
+  formSubmissions  FormSubmission[]
+
+  @@index([businessId])
+  @@index([scheduledAt])
+  @@map("bookings")
+}
+
+// Intake forms (post-booking)
+model IntakeForm {
+  id            String   @id @default(uuid())
+  businessId    String   @map("business_id")
+  bookingTypeId String   @map("booking_type_id")
+  name          String
+  fields        Json     // [{type, label, required, options}]
+  isRequired    Boolean  @default(true) @map("is_required")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  business        Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  bookingType     BookingType       @relation(fields: [bookingTypeId], references: [id], onDelete: Cascade)
+  formSubmissions FormSubmission[]
+
+  @@map("intake_forms")
+}
+
+enum FormSubmissionStatus {
+  PENDING
+  COMPLETED
+  OVERDUE
+
+  @@map("form_submission_status")
+}
+
+// Form submissions
+model FormSubmission {
+  id            String               @id @default(uuid())
+  bookingId     String               @map("booking_id")
+  intakeFormId  String               @map("intake_form_id")
+  responses     Json
+  status        FormSubmissionStatus @default(PENDING)
+  submittedAt   DateTime?            @map("submitted_at")
+  createdAt     DateTime             @default(now()) @map("created_at")
+  updatedAt     DateTime             @updatedAt @map("updated_at")
+
+  // Relations
+  booking     Booking     @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  intakeForm  IntakeForm  @relation(fields: [intakeFormId], references: [id], onDelete: Cascade)
+
+  @@map("form_submissions")
+}
+
+enum ConversationStatus {
+  ACTIVE
+  ARCHIVED
+
+  @@map("conversation_status")
+}
+
+// Conversations (inbox)
+model Conversation {
+  id              String             @id @default(uuid())
+  businessId      String             @map("business_id")
+  contactId       String             @map("contact_id")
+  status          ConversationStatus @default(ACTIVE)
+  lastMessageAt   DateTime?          @map("last_message_at")
+  createdAt       DateTime           @default(now()) @map("created_at")
+  updatedAt       DateTime           @updatedAt @map("updated_at")
+
+  // Relations
+  business  Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  contact   Contact   @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  messages  Message[]
+
+  @@index([businessId])
+  @@map("conversations")
+}
+
+enum SenderType {
+  CONTACT
+  STAFF
+  SYSTEM
+
+  @@map("sender_type")
+}
+
+enum MessageChannel {
+  EMAIL
+  SMS
+
+  @@map("message_channel")
+}
+
+// Messages
+model Message {
+  id             String         @id @default(uuid())
+  conversationId String         @map("conversation_id")
+  senderType     SenderType     @map("sender_type")
+  senderId       String?        @map("sender_id") // user_id if staff, null if contact/system
+  channel        MessageChannel
+  content        String
+  isAutomated    Boolean        @default(false) @map("is_automated")
+  sentAt         DateTime       @default(now()) @map("sent_at")
+  createdAt      DateTime       @default(now()) @map("created_at")
+
+  // Relations
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User?        @relation(fields: [senderId], references: [id])
+
+  @@index([conversationId])
+  @@map("messages")
+}
+
+// Inventory items
+model InventoryItem {
+  id                 String   @id @default(uuid())
+  businessId         String   @map("business_id")
+  name               String
+  quantity           Int      @default(0)
+  lowStockThreshold  Int      @default(10) @map("low_stock_threshold")
+  unit               String?
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId])
+  @@map("inventory_items")
+}
+
+// Automation rules
+model AutomationRule {
+  id           String   @id @default(uuid())
+  businessId   String   @map("business_id")
+  triggerEvent String   @map("trigger_event") // 'new_contact', 'booking_created', 'form_pending'
+  actionType   String   @map("action_type")   // 'send_email', 'send_sms'
+  template     String
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@map("automation_rules")
+}
